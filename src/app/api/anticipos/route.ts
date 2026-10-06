@@ -1,9 +1,42 @@
 import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+
+const BUCKET_NAME = 'anticipos';
 
 export async function POST(request: Request) {
   try {
-    const data = await request.json();
-    
+    const contentType = request.headers.get('content-type') || '';
+    let data: any = {};
+    const filesToUpload: File[] = [];
+
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await request.formData();
+      data = {
+        titulo: formData.get('titulo') as string,
+        concepto: formData.get('concepto') as string,
+        valor: formData.get('valor') as string,
+        tipo: formData.get('tipo') as string,
+        observaciones: (formData.get('observaciones') as string) || '',
+        solicitanteId: formData.get('solicitanteId') as string,
+        solicitanteNombre: formData.get('solicitanteNombre') as string,
+        solicitanteEmail: formData.get('solicitanteEmail') as string,
+        aprobadorId: formData.get('aprobadorId') as string,
+        aprobadorNombre: formData.get('aprobadorNombre') as string,
+        aprobadorEmail: formData.get('aprobadorEmail') as string,
+        nitProveedor: formData.get('nitProveedor') as string,
+        nombreProveedor: formData.get('nombreProveedor') as string,
+      };
+
+      const files = formData.getAll('archivos');
+      for (const item of files) {
+        if (item && typeof item === 'object' && 'arrayBuffer' in item && (item as any).size > 0) {
+          filesToUpload.push(item as File);
+        }
+      }
+    } else {
+      data = await request.json();
+    }
+
     const { 
       titulo, 
       concepto, 
@@ -17,6 +50,57 @@ export async function POST(request: Request) {
       aprobadorNombre,
       aprobadorEmail
     } = data;
+
+    // Subir archivos y preparar para Power Automate
+    const fileUrls: { nombre: string; url: string }[] = [];
+    const filesForPowerAutomate: { nombre: string; base64: string }[] = [];
+
+    if (filesToUpload.length > 0) {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      for (const file of filesToUpload) {
+        const arrayBuffer = await file.arrayBuffer();
+        const buffer = Buffer.from(arrayBuffer);
+        const base64 = buffer.toString('base64');
+
+        filesForPowerAutomate.push({
+          nombre: file.name,
+          base64: base64
+        });
+
+        // Subir a Supabase Storage como respaldo/URL pública
+        if (supabaseUrl && supabaseServiceKey) {
+          try {
+            const supabase = createClient(supabaseUrl, supabaseServiceKey);
+            await supabase.storage.createBucket(BUCKET_NAME, { public: true }).catch(() => {});
+
+            const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+            const fileName = `${Date.now()}_${cleanName}`;
+            const mimeType = file.type || 'application/octet-stream';
+
+            const { error: uploadErr } = await supabase.storage
+              .from(BUCKET_NAME)
+              .upload(fileName, buffer, {
+                contentType: mimeType,
+                upsert: false
+              });
+
+            if (uploadErr) {
+              console.error(`Failed to upload ${file.name}:`, uploadErr);
+            } else {
+              const { data: pubData } = supabase.storage.from(BUCKET_NAME).getPublicUrl(fileName);
+              fileUrls.push({
+                nombre: file.name,
+                url: pubData.publicUrl
+              });
+            }
+          } catch (storageErr) {
+            console.error('Error procesando archivos en Supabase:', storageErr);
+          }
+        }
+      }
+    }
 
     // Convert valor to number
     const valorNum = parseFloat(String(valor)?.replace(/[^0-9.-]+/g,"")) || 0;
@@ -87,6 +171,11 @@ export async function POST(request: Request) {
     if (!spSolicitanteId) finalObservaciones += `\nSolicitante: ${solicitanteNombre} (${solicitanteEmail})`;
     if (!spAprobadorId) finalObservaciones += `\nAprobador: ${aprobadorNombre} (${aprobadorEmail})`;
 
+    if (fileUrls.length > 0) {
+      const urlsText = fileUrls.map(f => `${f.nombre}: ${f.url}`).join('\n');
+      finalObservaciones += `\n\nDocumentos adjuntos:\n${urlsText}`;
+    }
+
     // 3. Find the List ID for "anticipos"
     const listsRes = await fetch(`https://graph.microsoft.com/v1.0/sites/${siteId}/lists`, {
       headers: {
@@ -154,6 +243,32 @@ export async function POST(request: Request) {
     
     const spResult = await spRes.json();
     const itemId = spResult.id;
+
+    // Enviar archivos a Power Automate para agregarlos directamente a los "Datos adjuntos" de SharePoint
+    const anticiposWebhookUrl = process.env.POWER_AUTOMATE_ANTICIPOS_WEBHOOK || "https://8c18912a4169ec67aa9b39bdfb7cc3.10.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/20/workflows/7d797e03327f4477b524eb7f4b30accd/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=ixkS3uHc8Y8iV5Rj9k3gVyS9iIvVOXM3O-N7dUSb--c";
+    if (anticiposWebhookUrl && filesForPowerAutomate.length > 0) {
+      try {
+        const payloadPA = {
+          id_elemento: parseInt(String(itemId), 10) || itemId,
+          archivos: filesForPowerAutomate
+        };
+
+        console.log(`Enviando ${filesForPowerAutomate.length} adjuntos a Power Automate para el item ${itemId}...`);
+        const paRes = await fetch(anticiposWebhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payloadPA)
+        });
+
+        if (paRes.ok) {
+          console.log('Archivos adjuntados exitosamente a SharePoint vía Power Automate');
+        } else {
+          console.error('Error en Power Automate Webhook:', paRes.status, await paRes.text());
+        }
+      } catch (paErr) {
+        console.error('Excepción al conectar con Power Automate:', paErr);
+      }
+    }
 
     return NextResponse.json({ success: true, id: itemId });
 

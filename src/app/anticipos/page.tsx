@@ -2,7 +2,7 @@
 
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Suspense, useState, useEffect, useRef } from 'react';
-import { Home, RotateCcw, AlertTriangle, ChevronDown, Search, Check } from 'lucide-react';
+import { Home, RotateCcw, AlertTriangle, ChevronDown, Search, Check, Paperclip, X, FileText } from 'lucide-react';
 import Image from 'next/image';
 
 interface Approver {
@@ -47,6 +47,10 @@ function AnticiposForm() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+
+  // --- Archivos Adjuntos ---
+  const [archivos, setArchivos] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // --- Usuarios y Comboboxes ---
   const [users, setUsers] = useState<Approver[]>([]);
@@ -154,8 +158,25 @@ function AnticiposForm() {
     setSelectedAprobadorId('');
     setSelectedSolicitanteId('');
     setSelectedProveedorId('');
+    setArchivos([]);
     setShowErrors(false);
     setSuccessMessage('');
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      const newFiles = Array.from(e.target.files);
+      setArchivos((prev) => {
+        const existingKeys = new Set(prev.map((f) => `${f.name}_${f.size}`));
+        const filtered = newFiles.filter((f) => !existingKeys.has(`${f.name}_${f.size}`));
+        return [...prev, ...filtered];
+      });
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveFile = (indexToRemove: number) => {
+    setArchivos((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
   const isFormValid = () => {
@@ -177,26 +198,32 @@ function AnticiposForm() {
     setSuccessMessage('');
     
     try {
-      const payload = {
-        titulo: formData.titulo,
-        concepto: formData.concepto,
-        valor: formData.valor,
-        observaciones: formData.observaciones,
-        tipo: tipo || 'general',
-        solicitanteId: selectedSolicitanteId,
-        solicitanteNombre: selectedSolicitante?.name,
-        solicitanteEmail: selectedSolicitante?.email,
-        aprobadorId: selectedAprobadorId,
-        aprobadorNombre: selectedAprobador?.name,
-        aprobadorEmail: selectedAprobador?.email,
-        nitProveedor: isProveedorRequired ? selectedProveedor?.nit : undefined,
-        nombreProveedor: isProveedorRequired ? selectedProveedor?.nombre : undefined
-      };
+      const formDataToSend = new FormData();
+      formDataToSend.append('titulo', formData.titulo);
+      formDataToSend.append('concepto', formData.concepto);
+      formDataToSend.append('valor', formData.valor);
+      formDataToSend.append('observaciones', formData.observaciones);
+      formDataToSend.append('tipo', tipo || 'general');
+      formDataToSend.append('solicitanteId', selectedSolicitanteId);
+      if (selectedSolicitante?.name) formDataToSend.append('solicitanteNombre', selectedSolicitante.name);
+      if (selectedSolicitante?.email) formDataToSend.append('solicitanteEmail', selectedSolicitante.email);
+      formDataToSend.append('aprobadorId', selectedAprobadorId);
+      if (selectedAprobador?.name) formDataToSend.append('aprobadorNombre', selectedAprobador.name);
+      if (selectedAprobador?.email) formDataToSend.append('aprobadorEmail', selectedAprobador.email);
+      if (isProveedorRequired && selectedProveedor?.nit) {
+        formDataToSend.append('nitProveedor', selectedProveedor.nit);
+      }
+      if (isProveedorRequired && selectedProveedor?.nombre) {
+        formDataToSend.append('nombreProveedor', selectedProveedor.nombre);
+      }
+
+      archivos.forEach((file) => {
+        formDataToSend.append('archivos', file);
+      });
 
       const res = await fetch('/api/anticipos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: formDataToSend
       });
 
       if (!res.ok) {
@@ -215,6 +242,7 @@ function AnticiposForm() {
       setSelectedAprobadorId('');
       setSelectedSolicitanteId('');
       setSelectedProveedorId('');
+      setArchivos([]);
       setShowErrors(false);
 
     } catch (error) {
@@ -442,6 +470,72 @@ function AnticiposForm() {
               value={formData.observaciones}
               onChange={(e) => setFormData({...formData, observaciones: e.target.value})}
             />
+          </div>
+
+          {/* Sección de Documentos Adjuntos */}
+          <div>
+            <label className="block text-sm font-semibold text-[#3b5998] mb-1.5">
+              Documentos o Soportes Adjuntos
+            </label>
+            
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={handleFileChange}
+            />
+
+            <div className="flex flex-col gap-2.5">
+              <div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[#3b5998] text-[#3b5998] hover:bg-[#3b5998] hover:text-white transition-all text-sm font-medium shadow-xs cursor-pointer group"
+                >
+                  <Paperclip size={16} className="transition-transform group-hover:rotate-12" />
+                  <span>Adjuntar archivos</span>
+                </button>
+                <span className="text-xs text-slate-400 ml-3">
+                  (Opcional - Puedes adjuntar facturas, cotizaciones, soportes, etc.)
+                </span>
+              </div>
+
+              {archivos.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  {archivos.map((file, idx) => (
+                    <div
+                      key={`${file.name}-${idx}`}
+                      className="flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm hover:bg-slate-100 transition-colors shadow-2xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 mr-2">
+                        <div className="p-1.5 bg-white border border-slate-200 rounded text-[#3b5998] shrink-0">
+                          <FileText size={16} />
+                        </div>
+                        <div className="min-w-0 flex flex-col">
+                          <span className="text-slate-800 text-xs font-semibold truncate" title={file.name}>
+                            {file.name}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {file.size / 1024 < 1024
+                              ? `${(file.size / 1024).toFixed(1)} KB`
+                              : `${(file.size / (1024 * 1024)).toFixed(2)} MB`}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFile(idx)}
+                        className="text-slate-400 hover:text-red-500 p-1 rounded hover:bg-red-50 transition-colors shrink-0"
+                        title="Eliminar archivo"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Legal Warning */}
