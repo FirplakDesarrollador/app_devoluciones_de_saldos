@@ -266,7 +266,151 @@ export async function POST(request: Request) {
           console.error('Error en Power Automate Webhook:', paRes.status, await paRes.text());
         }
       } catch (paErr) {
-        console.error('Excepción al conectar con Power Automate:', paErr);
+        console.error('Excepción al conectar con Power Automate (archivos):', paErr);
+      }
+    }
+
+    // Enviar correo de confirmación al solicitante/creador del anticipo
+    const confirmacionWebhookUrl = process.env.POWER_AUTOMATE_ANTICIPO_CREADO_WEBHOOK || "https://8c18912a4169ec67aa9b39bdfb7cc3.10.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/08/workflows/3d848582fc52441d928520c7c304cd39/triggers/manual/paths/invoke?api-version=1";
+    if (confirmacionWebhookUrl && solicitanteEmail) {
+      try {
+        const valorFormateado = new Intl.NumberFormat('es-CO', {
+          style: 'currency',
+          currency: 'COP',
+          minimumFractionDigits: 0,
+        }).format(valorNum);
+
+        const fechaRegistro = new Date().toLocaleString('es-CO', {
+          timeZone: 'America/Bogota',
+          dateStyle: 'long',
+          timeStyle: 'short',
+        });
+
+        const tituloCorreo = `Confirmación: Solicitud de Anticipo registrada #${itemId} - ${titulo || 'Sin Título'}`;
+
+        const contenidoHtml = `
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 650px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; color: #1e293b;">
+  <div style="background-color: #003366; color: #ffffff; padding: 22px 24px; text-align: center;">
+    <h1 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.5px;">FIRPLAK S.A.</h1>
+    <p style="margin: 6px 0 0; font-size: 14px; opacity: 0.9;">Confirmación de Solicitud de Anticipo</p>
+  </div>
+  
+  <div style="padding: 24px;">
+    <p style="font-size: 15px; margin-top: 0; color: #1e293b;">Hola <strong>${solicitanteNombre || 'Colaborador/a'}</strong>,</p>
+    <p style="font-size: 14px; line-height: 1.5; color: #334155;">
+      Te confirmamos que tu solicitud de anticipo ha sido registrada exitosamente en el sistema con el radicado <strong>#${itemId}</strong>. A continuación, encontrarás el resumen de los datos registrados:
+    </p>
+
+    <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;">
+      <tbody>
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; width: 38%; background-color: #f8fafc;">N° Radicado</td>
+          <td style="padding: 10px 12px; font-weight: 700; color: #003366;">#${itemId}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Título / Referencia</td>
+          <td style="padding: 10px 12px; color: #1e293b; font-weight: 500;">${titulo || 'Sin Título'}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Concepto</td>
+          <td style="padding: 10px 12px; color: #1e293b;">${concepto || 'Sin Concepto'}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Tipo de Anticipo</td>
+          <td style="padding: 10px 12px; color: #1e293b;">${tipo ? tipo.toUpperCase() : 'GENERAL'}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Valor Solicitado</td>
+          <td style="padding: 10px 12px; font-weight: 700; color: #15803d; font-size: 15px;">${valorFormateado}</td>
+        </tr>
+        ${data.nombreProveedor ? `
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Proveedor</td>
+          <td style="padding: 10px 12px; color: #1e293b;">${data.nombreProveedor} ${data.nitProveedor ? `(NIT: ${data.nitProveedor})` : ''}</td>
+        </tr>` : ''}
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Aprobador Asignado</td>
+          <td style="padding: 10px 12px; color: #1e293b;">${aprobadorNombre || 'Sin asignar'} ${aprobadorEmail ? `(${aprobadorEmail})` : ''}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Archivos Adjuntos</td>
+          <td style="padding: 10px 12px; color: #1e293b;">${filesToUpload.length > 0 ? `${filesToUpload.length} archivo(s)` : 'Ninguno'}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Fecha y Hora de Radicación</td>
+          <td style="padding: 10px 12px; color: #1e293b;">${fechaRegistro}</td>
+        </tr>
+        ${observaciones ? `
+        <tr>
+          <td style="padding: 10px 12px; font-weight: 600; color: #64748b; background-color: #f8fafc;">Observaciones</td>
+          <td style="padding: 10px 12px; color: #1e293b; white-space: pre-line;">${observaciones}</td>
+        </tr>` : ''}
+      </tbody>
+    </table>
+
+    <div style="background-color: #f0fdf4; border-left: 4px solid #16a34a; padding: 12px 16px; margin: 20px 0; border-radius: 4px;">
+      <p style="margin: 0; font-size: 13px; color: #166534; line-height: 1.4;">
+        <strong>Estado actual:</strong> Tu solicitud se encuentra pendiente de revisión por parte del aprobador asignado. Te notificaremos cuando haya una novedad o decisión sobre tu solicitud.
+      </p>
+    </div>
+  </div>
+
+  <div style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 16px; text-align: center; font-size: 12px; color: #94a3b8;">
+    <p style="margin: 0;">Portal de Anticipos y Devoluciones — Firplak S.A.</p>
+    <p style="margin: 4px 0 0;">Este es un mensaje generado automáticamente, por favor no responda directamente a este correo.</p>
+  </div>
+</div>
+        `.trim();
+
+        const notifPayload = {
+          correo: solicitanteEmail,
+          titulo: tituloCorreo,
+          contenido: contenidoHtml
+        };
+
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json'
+        };
+
+        // Si la URL no tiene firma SAS ('sig='), se autentica con Bearer token de Azure AD
+        if (!confirmacionWebhookUrl.includes('sig=')) {
+          try {
+            const flowTokenParams = new URLSearchParams({
+              client_id: clientId,
+              client_secret: clientSecret,
+              scope: 'https://service.flow.microsoft.com//.default',
+              grant_type: 'client_credentials'
+            });
+            const flowTokenRes = await fetch(`https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: flowTokenParams.toString()
+            });
+            if (flowTokenRes.ok) {
+              const flowTokenData = await flowTokenRes.json();
+              if (flowTokenData.access_token) {
+                headers['Authorization'] = `Bearer ${flowTokenData.access_token}`;
+              }
+            }
+          } catch (tokenErr) {
+            console.error('Error obteniendo token para Power Automate webhook:', tokenErr);
+          }
+        }
+
+        console.log(`Enviando correo de confirmación de anticipo a ${solicitanteEmail} (item ${itemId})...`);
+        const confirmRes = await fetch(confirmacionWebhookUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(notifPayload)
+        });
+
+        if (confirmRes.ok) {
+          console.log(`Correo de confirmación enviado exitosamente a ${solicitanteEmail}`);
+        } else {
+          console.error('Error al enviar correo de confirmación a Power Automate:', confirmRes.status, await confirmRes.text());
+        }
+      } catch (confirmErr) {
+        console.error('Excepción al enviar confirmación de anticipo a Power Automate:', confirmErr);
       }
     }
 
