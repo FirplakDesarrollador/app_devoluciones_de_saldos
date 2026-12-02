@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { buildCertificadoEmailPayload } from '@/lib/certificadoEmail';
 
 const siteId = 'firplaksa.sharepoint.com,61567c23-79a5-4438-a377-2f240de3c001,cbab86be-5337-4c4a-bfa5-29b6803775c3';
 const listId = 'd3031d13-e8b1-4289-9d1b-a905f1495554';
@@ -179,16 +180,15 @@ export async function POST(
             if (certUrl) {
               const ext = certUrl.split('?')[0].split('.').pop()?.toLowerCase() || 'pdf';
               const nombreArchivo = `certificacion_bancaria.${ext}`;
-              const valFormat = valorAutorizado 
-                ? new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(valorAutorizado) 
-                : '';
-
-              const payloadCertificado = {
-                titulo: nombreCliente || 'Cliente',
-                contenido: `Se adjunta la certificación bancaria de ${nombreCliente || 'Cliente'}.${valFormat ? ` Valor autorizado: ${valFormat}` : ''}`,
-                nombreArchivo: nombreArchivo,
+              const empresa = itemData.fields?.Compa_x00f1_ia || '';
+              const payloadCertificado = buildCertificadoEmailPayload({
+                empresa,
+                id,
+                nombreCliente: nombreCliente || 'Cliente',
+                valorAutorizado,
+                nombreArchivo,
                 archivoUrl: certUrl,
-              };
+              });
 
               console.log('[Certificación] Enviando payload a Power Automate:', JSON.stringify(payloadCertificado, null, 2));
               const paCertRes = await fetch(certificadoWebhook, {

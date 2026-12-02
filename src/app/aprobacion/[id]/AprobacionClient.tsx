@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import ValorInput from '@/components/ValorInput';
+import { formatMoneyEsCO, parseMoneyInput } from '@/lib/money';
 import {
   CheckCircle2, XCircle, FileText, Clock, Building2,
   DollarSign, User, ChevronLeft, ChevronRight,
@@ -108,7 +110,7 @@ export default function AprobacionClient({ item }: { item: ItemData }) {
   const [showAprobar, setShowAprobar] = useState(false);
   const [showRechazar, setShowRechazar] = useState(false);
   const [razonRechazo, setRazonRechazo] = useState('');
-  const [valorAutorizado, setValorAutorizado] = useState(item.valor);
+  const [valorAutorizado, setValorAutorizado] = useState(() => formatMoneyEsCO(item.valor));
   const [actionState, setActionState] = useState<ActionState>('idle');
   const [decision, setDecision] = useState<'aprobado' | 'rechazado' | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -116,6 +118,12 @@ export default function AprobacionClient({ item }: { item: ItemData }) {
   const currentDoc = item.attachments[activeDoc];
 
   const handleAction = async (accion: 'aprobar' | 'rechazar') => {
+    if (accion === 'aprobar' && parseMoneyInput(valorAutorizado) == null) {
+      setErrorMsg('Ingresa un valor numérico válido para autorizar.');
+      setActionState('error');
+      return;
+    }
+
     setActionState('loading');
     setErrorMsg('');
     try {
@@ -125,7 +133,7 @@ export default function AprobacionClient({ item }: { item: ItemData }) {
         body: JSON.stringify({
           accion,
           razon: accion === 'rechazar' ? razonRechazo : undefined,
-          valorAutorizado: accion === 'aprobar' ? Number(valorAutorizado) : undefined,
+          valorAutorizado: accion === 'aprobar' ? (parseMoneyInput(valorAutorizado) ?? undefined) : undefined,
         }),
       });
 
@@ -257,10 +265,9 @@ export default function AprobacionClient({ item }: { item: ItemData }) {
             </div>
             <div className="relative mt-2">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">$</span>
-              <input 
-                type="number"
+              <ValorInput
                 value={valorAutorizado}
-                onChange={e => setValorAutorizado(Number(e.target.value))}
+                onChangeText={setValorAutorizado}
                 className="w-full border-2 border-emerald-100 rounded-xl pl-8 pr-3 py-3 text-emerald-800 font-bold text-xl focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent bg-emerald-50/30"
               />
             </div>
@@ -425,7 +432,7 @@ export default function AprobacionClient({ item }: { item: ItemData }) {
             </div>
             <h2 className="text-lg font-bold text-slate-800 text-center mb-2">¿Aprobar solicitud?</h2>
             <p className="text-sm text-slate-500 text-center mb-6">
-              Estás a punto de aprobar la solicitud de <strong>{item.nombreCliente}</strong> por un valor de <strong>{formatCOP(valorAutorizado)}</strong>.
+              Estás a punto de aprobar la solicitud de <strong>{item.nombreCliente}</strong> por un valor de <strong>{formatCOP(parseMoneyInput(valorAutorizado) ?? 0)}</strong>.
             </p>
 
             <div className="flex gap-3">

@@ -3,6 +3,8 @@
 import { Paperclip, Search, ChevronDown, Check, CheckCircle2, X } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
+import ValorInput from '@/components/ValorInput';
+import { parseMoneyInput } from '@/lib/money';
 
 interface Approver {
   id: string;
@@ -14,6 +16,7 @@ export default function DevolucionForm({ empresa }: { empresa: string }) {
   const [tipoPersona, setTipoPersona] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [formKey, setFormKey] = useState(0);
   
   // Specific file states for each document
   const [fileCedula, setFileCedula] = useState<File | null>(null);
@@ -98,6 +101,11 @@ export default function DevolucionForm({ empresa }: { empresa: string }) {
 
     try {
       const formData = new FormData(formElement);
+      if (parseMoneyInput(String(formData.get('valor') || '')) == null) {
+        alert('Ingresa un valor numérico válido.');
+        setIsSubmitting(false);
+        return;
+      }
       
       // Add files manually if they exist
       if (fileCedula) formData.set('archivo_cedula', fileCedula);
@@ -125,6 +133,7 @@ export default function DevolucionForm({ empresa }: { empresa: string }) {
       setFileCertificacion(null);
       setFileSoporte(null);
       setFileCarta(null);
+      setFormKey((k) => k + 1);
 
     } catch (error) {
       console.error(error);
@@ -224,8 +233,8 @@ export default function DevolucionForm({ empresa }: { empresa: string }) {
         <label htmlFor="valor" className="block text-blue-900 font-medium text-sm">
           Valor
         </label>
-        <input
-          type="text"
+        <ValorInput
+          key={formKey}
           id="valor"
           name="valor"
           required

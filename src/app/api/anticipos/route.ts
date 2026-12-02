@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { parseMoneyInput } from '@/lib/money';
 
 const BUCKET_NAME = 'anticipos';
 
@@ -102,8 +103,8 @@ export async function POST(request: Request) {
       }
     }
 
-    // Convert valor to number
-    const valorNum = parseFloat(String(valor)?.replace(/[^0-9.-]+/g,"")) || 0;
+    // Convert valor to number, accepting es-CO (1.500.000,50) and en-US formats
+    const valorNum = parseMoneyInput(String(valor ?? '')) ?? 0;
 
     // 1. Authenticate with Graph API
     const tenantId = process.env.AZURE_TENANT_ID;

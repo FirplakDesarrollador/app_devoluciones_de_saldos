@@ -4,6 +4,8 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { Suspense, useState, useEffect, useRef } from 'react';
 import { Home, RotateCcw, AlertTriangle, ChevronDown, Search, Check, Paperclip, X, FileText } from 'lucide-react';
 import Image from 'next/image';
+import ValorInput from '@/components/ValorInput';
+import { parseMoneyInput, toCanonicalMoneyString } from '@/lib/money';
 
 interface Approver {
   id: string;
@@ -201,7 +203,13 @@ function AnticiposForm() {
       const formDataToSend = new FormData();
       formDataToSend.append('titulo', formData.titulo);
       formDataToSend.append('concepto', formData.concepto);
-      formDataToSend.append('valor', formData.valor);
+      const valorParsed = parseMoneyInput(formData.valor);
+      if (valorParsed == null) {
+        setShowErrors(true);
+        setIsSubmitting(false);
+        return;
+      }
+      formDataToSend.append('valor', toCanonicalMoneyString(valorParsed));
       formDataToSend.append('observaciones', formData.observaciones);
       formDataToSend.append('tipo', tipo || 'general');
       formDataToSend.append('solicitanteId', selectedSolicitanteId);
@@ -446,11 +454,11 @@ function AnticiposForm() {
             <label className="block text-sm font-semibold text-[#3b5998] mb-1">
               <span className="text-red-500 mr-1">*</span>Valor
             </label>
-            <input
-              type="number"
+            <ValorInput
               className="w-full border border-slate-300 rounded-md px-4 py-2.5 text-base text-slate-800 focus:outline-none focus:border-[#3b5998] focus:ring-1 focus:ring-[#3b5998] transition-colors"
               value={formData.valor}
-              onChange={(e) => setFormData({...formData, valor: e.target.value})}
+              onChangeText={(valor) => setFormData({...formData, valor})}
+              required
             />
           </div>
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { parseMoneyInput } from '@/lib/money';
 
 const BUCKET_NAME = 'devoluciones';
 
@@ -18,8 +19,8 @@ export async function POST(request: Request) {
     const observacionesForm = formData.get('observaciones') as string || '';
     const empresa = formData.get('empresa') as string || '';
     
-    // Convert valor to number, handling string commas/dots if necessary
-    const valor = parseFloat(valorStr?.replace(/[^0-9.-]+/g,"")) || 0;
+    // Convert valor to number, accepting es-CO (1.500.000,50) and en-US formats
+    const valor = parseMoneyInput(valorStr) ?? 0;
 
     // Files
     const files = {
